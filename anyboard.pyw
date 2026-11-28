@@ -25,26 +25,41 @@ import ctypes
 import json
 import math
 import sys
+from ctypes import wintypes
 from pathlib import Path
 
 from PySide6.QtCore import (
-    QBuffer, QIODevice, QPoint, QPointF, QRectF, QSettings, QSize, Qt, QTimer,
+    QBuffer, QIODevice, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer,
 )
 from PySide6.QtGui import (
-    QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
+    QAction, QColor, QCursor, QFont, QIcon, QImage, QKeySequence, QPainter,
     QPainterPath, QPainterPathStroker, QPalette, QPen, QPixmap,
     QTextCursor, QTransform,
 )
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QColorDialog, QFileDialog, QFrame,
-    QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsScene,
-    QGraphicsTextItem, QGraphicsView, QLabel, QMainWindow, QMenu, QMessageBox,
+    QAbstractItemView, QApplication, QButtonGroup, QColorDialog, QDialog,
+    QFileDialog, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem,
+    QGraphicsScene, QGraphicsTextItem, QGraphicsView, QHBoxLayout, QLabel,
+    QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
     QSpinBox, QStatusBar, QStyle, QStyleOptionGraphicsItem, QToolBar,
-    QToolButton, QWidget,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 APP_TITLE = "随记白板"
 APP_ID = "anyboard"
+
+TOOL_META = {
+    "select": ("选择", "V"),
+    "text": ("文字", "T"),
+    "pen": ("画笔", "P"),
+    "line": ("直线", "L"),
+    "arrow": ("箭头", "A"),
+    "rect": ("矩形", "R"),
+    "ellipse": ("椭圆", "O"),
+    "eraser": ("橡皮", "E"),
+}
+DEFAULT_TOOL_ORDER = ["select", "text", "pen", "line", "arrow", "rect", "ellipse", "eraser"]
+
 FONT_FAMILY = "Microsoft YaHei UI"
 DEFAULT_COLOR = "#e8e8e8"
 
@@ -152,6 +167,10 @@ def make_icon(kind: str, size: int = 20, color: str = "#d9dde4") -> QIcon:
         p.drawEllipse(QPointF(14.6, 5.4), 2.0, 2.0)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(pen)
+    elif kind == "arrow":
+        p.drawLine(QPointF(4.4, 15.6), QPointF(14.2, 5.8))
+        p.drawLine(QPointF(14.2, 5.8), QPointF(9.0, 6.8))
+        p.drawLine(QPointF(14.2, 5.8), QPointF(13.2, 11.0))
     elif kind == "rect":
         p.drawRoundedRect(QRectF(3.6, 5.0, 12.8, 10.0), 1.4, 1.4)
     elif kind == "ellipse":
@@ -235,6 +254,23 @@ def make_icon(kind: str, size: int = 20, color: str = "#d9dde4") -> QIcon:
         p.drawLine(QPointF(10.0, 5.4), QPointF(10.0, 16.2))
         p.drawLine(QPointF(6.6, 8.8), QPointF(10.0, 5.4))
         p.drawLine(QPointF(13.4, 8.8), QPointF(10.0, 5.4))
+    elif kind == "min":
+        p.drawLine(QPointF(5.6, 14.0), QPointF(14.4, 14.0))
+    elif kind == "max":
+        p.drawRect(QRectF(6.2, 6.2, 7.6, 7.6))
+    elif kind == "restore":
+        p.drawRect(QRectF(4.6, 7.4, 7.8, 7.8))
+        p.drawLine(QPointF(7.6, 7.4), QPointF(7.6, 4.4))
+        p.drawLine(QPointF(7.6, 4.4), QPointF(15.4, 4.4))
+        p.drawLine(QPointF(15.4, 4.4), QPointF(15.4, 12.2))
+        p.drawLine(QPointF(15.4, 12.2), QPointF(12.4, 12.2))
+    elif kind == "sort":
+        p.drawLine(QPointF(5.0, 6.5), QPointF(15.0, 6.5))
+        p.drawLine(QPointF(5.0, 10.0), QPointF(12.4, 10.0))
+        p.drawLine(QPointF(5.0, 13.5), QPointF(15.0, 13.5))
+    elif kind == "close":
+        p.drawLine(QPointF(6.2, 6.2), QPointF(13.8, 13.8))
+        p.drawLine(QPointF(13.8, 6.2), QPointF(6.2, 13.8))
     elif kind == "minus":
         p.drawLine(QPointF(5.0, 10.0), QPointF(15.0, 10.0))
     elif kind == "plus":
@@ -354,9 +390,52 @@ QSpinBox::up-button, QSpinBox::down-button { width: 12px; background: transparen
 QStatusBar { background: #202226; color: #8b919c; border-top: 1px solid #2c2f34; }
 QStatusBar QLabel { color: #8b919c; padding: 0 6px; }
 QLabel#zoomLabel { color: #b9c0cb; }
+QWidget#titleBar {
+    background: #212429;
+    border-bottom: 1px solid #2c2f34;
+}
+QLabel#titleLabel {
+    color: #c9ced6;
+    font: 12px "Microsoft YaHei UI";
+    padding-left: 2px;
+}
+QToolButton#titleButton, QToolButton#closeButton {
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    padding: 2px;
+}
+QToolButton#titleButton:hover { background: #35383f; }
+QToolButton#titleButton:pressed { background: #3f434b; }
+QToolButton#titleButton:checked { background: #3050d8; }
+QToolButton#titleButton:checked:hover { background: #3a5cf0; }
+QToolButton#closeButton:hover { background: #e81123; }
+QToolButton#closeButton:pressed { background: #c50f1f; }
 QMessageBox { background: #22252a; }
 QMessageBox QLabel { color: #e6e8ec; }
 QToolTip { background: #2a2d33; color: #e6e8ec; border: 1px solid #3a3d44; padding: 4px 6px; }
+QDialog { background: #22252a; }
+QDialog QLabel { color: #c9ced6; }
+QListWidget {
+    background: #1b1c1f;
+    color: #e6e8ec;
+    border: 1px solid #3a3d44;
+    border-radius: 6px;
+    outline: none;
+    padding: 4px;
+}
+QListWidget::item { padding: 5px 8px; border-radius: 4px; }
+QListWidget::item:selected { background: #3050d8; color: #ffffff; }
+QPushButton {
+    background: #2f3238;
+    color: #e6e8ec;
+    border: 1px solid #3f434b;
+    border-radius: 6px;
+    padding: 5px 14px;
+}
+QPushButton:hover { background: #3a3d44; }
+QPushButton:pressed { background: #303338; }
+QPushButton:default { background: #3050d8; border-color: #3050d8; }
 """
 
 
@@ -539,11 +618,33 @@ class ShapeItem(NoSelectionOutline, QGraphicsPathItem):
         if self.shape_kind == "line":
             path.moveTo(self.start)
             path.lineTo(self.end)
-        elif self.shape_kind == "rect":
-            path.addRect(self.rect)
-        else:
+        elif self.shape_kind == "arrow":
+            path = self._arrow_path()
+        elif self.shape_kind == "ellipse":
             path.addEllipse(self.rect)
+        else:
+            path.addRect(self.rect)
         self.setPath(path)
+
+    def _arrow_path(self) -> QPainterPath:
+        path = QPainterPath()
+        path.moveTo(self.start)
+        path.lineTo(self.end)
+        dx = self.end.x() - self.start.x()
+        dy = self.end.y() - self.start.y()
+        length = math.hypot(dx, dy)
+        if length < 1e-3:
+            return path
+        ux, uy = dx / length, dy / length
+        size = max(9.0, min(length * 0.32, 8.0 + self.width * 3.0))
+        angle = math.radians(26.0)
+        ca, sa = math.cos(angle), math.sin(angle)
+        for sign in (1.0, -1.0):
+            vx = -ux * ca + uy * sa * sign
+            vy = -ux * sa * sign - uy * ca
+            path.moveTo(self.end)
+            path.lineTo(self.end.x() + vx * size, self.end.y() + vy * size)
+        return path
 
     def set_end(self, pt: QPointF):
         self.end = QPointF(pt)
@@ -662,10 +763,16 @@ class BoardView(QGraphicsView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+        self.badge = ToolBadge(self.viewport())
+        # 徽标只在切换工具时闪现一下，所以不需要轮询
+        self._badge_hide_timer = QTimer(self)
+        self._badge_hide_timer.setSingleShot(True)
+        self._badge_hide_timer.timeout.connect(self.badge.hide)
 
     # ---- 基础 ----
 
@@ -681,7 +788,32 @@ class BoardView(QGraphicsView):
             self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         else:
             self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        if hasattr(self, "badge"):
+            self.badge.set_tool(key)
+            self._flash_badge()
         self._update_cursor()
+
+    def _badge_spot(self, pos: QPoint) -> QPoint:
+        vp = self.viewport()
+        return QPoint(max(0, min(pos.x() + 14, vp.width() - 32)),
+                      max(0, min(pos.y() + 14, vp.height() - 32)))
+
+    def _flash_badge(self):
+        """切换工具时在光标旁闪现一会儿，之后自己消失，不挡视线。"""
+        vp = self.viewport()
+        local = vp.mapFromGlobal(QCursor.pos())
+        if not vp.rect().contains(local):
+            self.badge.hide()
+            return
+        self.badge.move(self._badge_spot(local))
+        self.badge.show()
+        self.badge.raise_()
+        self._badge_hide_timer.start(1200)
+
+    def leaveEvent(self, event):
+        if hasattr(self, "badge"):
+            self.badge.hide()
+        super().leaveEvent(event)
 
     def _update_cursor(self):
         if self._panning:
@@ -904,7 +1036,7 @@ class BoardView(QGraphicsView):
             self._draw_points = [scene_pos]
             self._draft = StrokeItem([scene_pos, scene_pos], color, width)
             self.scene().addItem(self._draft)
-        elif self.tool in ("line", "rect", "ellipse"):
+        elif self.tool in ("line", "arrow", "rect", "ellipse"):
             self._drawing = self.tool
             self._shape_start = QPointF(scene_pos)
             self._draft = ShapeItem(self.tool, scene_pos, scene_pos, color, width)
@@ -920,7 +1052,7 @@ class BoardView(QGraphicsView):
             if (scene_pos - last).manhattanLength() > 1.2 / max(self.current_scale(), 1e-6):
                 self._draw_points.append(QPointF(scene_pos))
                 self._draft.add_point(scene_pos)
-        elif self._drawing in ("line", "rect", "ellipse"):
+        elif self._drawing in ("line", "arrow", "rect", "ellipse"):
             if self._drawing in ("rect", "ellipse") and shift:
                 dx = scene_pos.x() - self._shape_start.x()
                 dy = scene_pos.y() - self._shape_start.y()
@@ -944,7 +1076,7 @@ class BoardView(QGraphicsView):
                     self.scene().removeItem(item)
                 else:
                     self.scene().notify_changed()
-        elif self._drawing in ("line", "rect", "ellipse"):
+        elif self._drawing in ("line", "arrow", "rect", "ellipse"):
             kind = self._drawing
             self._drawing = None
             item = self._draft
@@ -1119,13 +1251,13 @@ class BoardView(QGraphicsView):
             event.accept()
             return
         if key in (Qt.Key.Key_V, Qt.Key.Key_T, Qt.Key.Key_P, Qt.Key.Key_L,
-                   Qt.Key.Key_R, Qt.Key.Key_O, Qt.Key.Key_E):
+                   Qt.Key.Key_A, Qt.Key.Key_R, Qt.Key.Key_O, Qt.Key.Key_E):
             if not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier
                                          | Qt.KeyboardModifier.AltModifier)):
                 mapping = {
                     Qt.Key.Key_V: "select", Qt.Key.Key_T: "text", Qt.Key.Key_P: "pen",
-                    Qt.Key.Key_L: "line", Qt.Key.Key_R: "rect", Qt.Key.Key_O: "ellipse",
-                    Qt.Key.Key_E: "eraser",
+                    Qt.Key.Key_L: "line", Qt.Key.Key_A: "arrow", Qt.Key.Key_R: "rect",
+                    Qt.Key.Key_O: "ellipse", Qt.Key.Key_E: "eraser",
                 }
                 self.main.set_tool(mapping[key])
                 event.accept()
@@ -1205,16 +1337,210 @@ class BoardView(QGraphicsView):
 
 
 # --------------------------------------------------------------------------
+# 光标旁的工具徽标 / 自绘标题栏
+# --------------------------------------------------------------------------
+
+class ToolBadge(QWidget):
+    """跟着鼠标走的小方块，右下角显示当前工具，一眼知道现在在用什么。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFixedSize(30, 30)
+        self._icon = make_icon("select", 18)
+        self.hide()
+
+    def set_tool(self, kind: str):
+        self._icon = make_icon(kind, 18)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(18, 19, 22, 205))
+        painter.drawRoundedRect(QRectF(1.0, 1.0, 28.0, 28.0), 7.0, 7.0)
+        if self._icon is not None:
+            self._icon.paint(painter, QRect(6, 6, 18, 18))
+
+
+class TitleBar(QWidget):
+    """自绘标题栏：左边标题，右上角置顶 / 最小化 / 最大化 / 关闭。"""
+
+    def __init__(self, main: "MainWindow"):
+        super().__init__(main)
+        self.main = main
+        self._dragging = False
+        self._drag_offset = QPoint()
+        self.setObjectName("titleBar")
+        self.setFixedHeight(40)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 0, 8, 0)
+        lay.setSpacing(2)
+
+        icon = QLabel()
+        icon.setFixedSize(20, 20)
+        icon.setPixmap(app_icon().pixmap(20, 20))
+        lay.addWidget(icon)
+
+        self.title_label = QLabel("未命名")
+        self.title_label.setObjectName("titleLabel")
+        lay.addWidget(self.title_label)
+        lay.addStretch(1)
+
+        self.btn_pin = self._make_button("pin", "窗口置顶：白板一直浮在别的窗口上面")
+        self.btn_pin.setCheckable(True)
+        self.btn_pin.clicked.connect(main._on_pin_clicked)
+        lay.addWidget(self.btn_pin)
+
+        self.btn_min = self._make_button("min", "最小化")
+        self.btn_min.clicked.connect(main.showMinimized)
+        lay.addWidget(self.btn_min)
+
+        self.btn_max = self._make_button("max", "最大化")
+        self.btn_max.clicked.connect(main.toggle_maximize)
+        lay.addWidget(self.btn_max)
+
+        self.btn_close = self._make_button("close", "关闭", close=True)
+        self.btn_close.clicked.connect(main.close)
+        lay.addWidget(self.btn_close)
+
+    def _make_button(self, kind: str, tip: str, close: bool = False) -> QToolButton:
+        btn = QToolButton(self)
+        btn.setObjectName("closeButton" if close else "titleButton")
+        btn.setIcon(make_icon(kind, 18))
+        btn.setIconSize(QSize(16, 16))
+        btn.setFixedSize(42, 32)
+        btn.setAutoRaise(True)
+        btn.setToolTip(tip)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        return btn
+
+    def set_maximized_icon(self, maximized: bool):
+        self.btn_max.setIcon(make_icon("restore" if maximized else "max", 18))
+        self.btn_max.setToolTip("还原" if maximized else "最大化")
+
+    # ---- 拖动窗口 ----
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._drag_offset = (event.globalPosition().toPoint()
+                                 - self.main.frameGeometry().topLeft())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragging and (event.buttons() & Qt.MouseButton.LeftButton):
+            if not self.main._is_maximized:
+                self.main.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = False
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.main.toggle_maximize()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
+class ToolOrderDialog(QDialog):
+    """调整工具按钮顺序的小窗口。"""
+
+    def __init__(self, order: list, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("调整工具顺序")
+        self.setModal(True)
+        self.setMinimumSize(340, 430)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 12)
+        lay.setSpacing(10)
+
+        tip = QLabel("拖动条目，或用下面两个按钮调整。越靠上，工具栏里越靠左。")
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
+
+        self.list = QListWidget()
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.list.setIconSize(QSize(20, 20))
+        self._fill(order)
+        lay.addWidget(self.list, 1)
+
+        row = QHBoxLayout()
+        self.btn_up = QPushButton("上移")
+        self.btn_down = QPushButton("下移")
+        self.btn_reset = QPushButton("恢复默认")
+        self.btn_up.clicked.connect(lambda: self._move(-1))
+        self.btn_down.clicked.connect(lambda: self._move(1))
+        self.btn_reset.clicked.connect(lambda: self._fill(DEFAULT_TOOL_ORDER))
+        row.addWidget(self.btn_up)
+        row.addWidget(self.btn_down)
+        row.addWidget(self.btn_reset)
+        row.addStretch(1)
+        lay.addLayout(row)
+
+        bottom = QHBoxLayout()
+        cancel = QPushButton("取消")
+        ok = QPushButton("确定")
+        ok.setDefault(True)
+        cancel.clicked.connect(self.reject)
+        ok.clicked.connect(self.accept)
+        bottom.addStretch(1)
+        bottom.addWidget(cancel)
+        bottom.addWidget(ok)
+        lay.addLayout(bottom)
+
+    def _fill(self, order):
+        self.list.clear()
+        for key in order:
+            label, hotkey = TOOL_META[key]
+            item = QListWidgetItem(make_icon(key, 20), f"{label}    {hotkey}")
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            item.setSizeHint(QSize(0, 36))
+            self.list.addItem(item)
+        self.list.setCurrentRow(0)
+
+    def _move(self, delta: int):
+        row = self.list.currentRow()
+        if row < 0:
+            return
+        new_row = row + delta
+        if not (0 <= new_row < self.list.count()):
+            return
+        item = self.list.takeItem(row)
+        self.list.insertItem(new_row, item)
+        self.list.setCurrentRow(new_row)
+
+    def order(self) -> list:
+        return [self.list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.list.count())]
+
+
+# --------------------------------------------------------------------------
 # 主窗口
 # --------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(APP_TITLE)
         self.setWindowIcon(app_icon())
         self.resize(1440, 920)
         self.setMinimumSize(880, 560)
+        self._is_maximized = False
+        self._normal_geom = None
 
         self.settings = QSettings(APP_ID, "anyboard")
         self.current_color = QColor(DEFAULT_COLOR)
@@ -1226,6 +1552,7 @@ class MainWindow(QMainWindow):
         self.redo_stack: list = []
         self._text_editing = False
         self._pinned = bool(self.settings.value("pinned", False, type=bool))
+        self.tool_order = self._load_tool_order()
 
         self.scene = BoardScene()
         self.scene.owner = self
@@ -1234,6 +1561,9 @@ class MainWindow(QMainWindow):
 
         self.view = BoardView(self.scene, self)
         self.setCentralWidget(self.view)
+
+        self.title_bar = TitleBar(self)
+        self.setMenuWidget(self.title_bar)
 
         self._build_actions()
         self._build_toolbar()
@@ -1245,6 +1575,9 @@ class MainWindow(QMainWindow):
         self.history = [self.capture()]
         self._refresh_title()
         self._refresh_undo_actions()
+
+        scr = QApplication.primaryScreen().availableGeometry()
+        self.move(scr.center() - self.rect().center())
 
         QTimer.singleShot(0, self._init_pin)
         QTimer.singleShot(60, self._update_hint)
@@ -1361,25 +1694,12 @@ class MainWindow(QMainWindow):
 
         self.tool_group = QButtonGroup(self)
         self.tool_group.setExclusive(True)
-        tools = [
-            ("select", "选择  V"), ("text", "文字  T"), ("pen", "画笔  P"),
-            ("line", "直线  L"), ("rect", "矩形  R"), ("ellipse", "椭圆  O"),
-            ("eraser", "橡皮  E"),
-        ]
-        for key, tip in tools:
-            btn = QToolButton()
-            btn.setIcon(make_icon(key))
-            btn.setToolTip(tip)
-            btn.setCheckable(True)
-            btn.setAutoRaise(True)
-            btn.setFixedSize(34, 30)
-            btn.setIconSize(QSize(20, 20))
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda checked=False, k=key: self.set_tool(k))
-            self.tool_group.addButton(btn)
-            tb.addWidget(btn)
-            setattr(self, f"btn_{key}", btn)
-        self.btn_select.setChecked(True)
+        self.tools_host = QWidget()
+        self.tools_layout = QHBoxLayout(self.tools_host)
+        self.tools_layout.setContentsMargins(0, 0, 0, 0)
+        self.tools_layout.setSpacing(2)
+        tb.addWidget(self.tools_host)
+        self._rebuild_tool_buttons()
 
         tb.addSeparator()
 
@@ -1460,15 +1780,58 @@ class MainWindow(QMainWindow):
 
         tb.addSeparator()
 
-        self.btn_pin = QToolButton()
-        self.btn_pin.setIcon(make_icon("pin"))
-        self.btn_pin.setIconSize(QSize(20, 20))
-        self.btn_pin.setFixedSize(34, 30)
-        self.btn_pin.setCheckable(True)
-        self.btn_pin.setToolTip("窗口置顶：白板一直浮在别的窗口上面")
-        self.btn_pin.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_pin.clicked.connect(self._on_pin_clicked)
-        tb.addWidget(self.btn_pin)
+        order_btn = QToolButton()
+        order_btn.setIcon(make_icon("sort"))
+        order_btn.setIconSize(QSize(20, 20))
+        order_btn.setFixedSize(34, 30)
+        order_btn.setToolTip("调整工具顺序")
+        order_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        order_btn.clicked.connect(self.open_tool_order_dialog)
+        tb.addWidget(order_btn)
+
+    # ---- 工具顺序 ----
+
+    def _load_tool_order(self) -> list:
+        raw = self.settings.value("toolOrder", "", type=str)
+        order = [k for k in raw.split(",") if k in TOOL_META] if raw else []
+        for key in DEFAULT_TOOL_ORDER:
+            if key not in order:
+                order.append(key)
+        return order or list(DEFAULT_TOOL_ORDER)
+
+    def _rebuild_tool_buttons(self):
+        while self.tools_layout.count():
+            item = self.tools_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        for btn in list(self.tool_group.buttons()):
+            self.tool_group.removeButton(btn)
+        for key in self.tool_order:
+            label, hotkey = TOOL_META[key]
+            btn = QToolButton()
+            btn.setIcon(make_icon(key))
+            btn.setToolTip(f"{label}  {hotkey}")
+            btn.setCheckable(True)
+            btn.setAutoRaise(True)
+            btn.setFixedSize(34, 30)
+            btn.setIconSize(QSize(20, 20))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setProperty("toolKey", key)
+            btn.clicked.connect(lambda checked=False, k=key: self.set_tool(k))
+            self.tool_group.addButton(btn)
+            self.tools_layout.addWidget(btn)
+            setattr(self, f"btn_{key}", btn)
+
+    def open_tool_order_dialog(self):
+        dlg = ToolOrderDialog(list(self.tool_order), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.tool_order = dlg.order()
+            self.settings.setValue("toolOrder", ",".join(self.tool_order))
+            self._rebuild_tool_buttons()
+            self.set_tool(self.view.tool)
+            self.statusBar().showMessage("工具顺序已更新", 2000)
 
     def _zoom_buttons(self, tb: QToolBar):
         def mini(kind, tip, slot):
@@ -1545,6 +1908,7 @@ class MainWindow(QMainWindow):
             "text": "点击画布放置文字，双击已有文字编辑",
             "pen": "按住左键自由书写",
             "line": "拖出一条直线",
+            "arrow": "拖出一条箭头",
             "rect": "拖出矩形 · 选中后右键可固定为标准图形（正方形）",
             "ellipse": "拖出椭圆 · 选中后右键可固定为标准图形（圆）",
             "eraser": "按住左键划掉笔迹",
@@ -1554,14 +1918,12 @@ class MainWindow(QMainWindow):
         else:
             self.hint_label.setText(hints.get(key, ""))
 
-    TOOL_ORDER = ("select", "text", "pen", "line", "rect", "ellipse", "eraser")
-
     def cycle_tool(self, step: int = 1):
         try:
-            idx = self.TOOL_ORDER.index(self.view.tool)
+            idx = self.tool_order.index(self.view.tool)
         except ValueError:
             idx = 0
-        self.set_tool(self.TOOL_ORDER[(idx + step) % len(self.TOOL_ORDER)])
+        self.set_tool(self.tool_order[(idx + step) % len(self.tool_order)])
 
     def pick_color(self):
         col = QColorDialog.getColor(self.current_color, self, "选择颜色")
@@ -1679,6 +2041,8 @@ class MainWindow(QMainWindow):
             it.setSelected(True)
 
     def _refresh_selection_hint(self):
+        if not hasattr(self, "hint_label"):
+            return
         if self.view.tool != "select":
             return
         if self.stretched_items():
@@ -1907,14 +2271,88 @@ class MainWindow(QMainWindow):
         if hasattr(self, "btn_aspect"):
             self.btn_aspect.setEnabled(bool(self.stretched_items()))
 
+    # ---- 无边框窗口：圆角、阴影、边缘缩放 ----
+
+    def _setup_frameless_visuals(self):
+        if sys.platform != "win32":
+            return
+        try:
+            hwnd = ctypes.c_void_p(int(self.winId()))
+            dwm = ctypes.windll.dwmapi
+            dwm.DwmSetWindowAttribute.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
+            corner = ctypes.c_int(2)                  # DWMWCP_ROUND
+            dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), 4)
+
+            class MARGINS(ctypes.Structure):
+                _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int),
+                            ("t", ctypes.c_int), ("b", ctypes.c_int)]
+
+            margins = MARGINS(1, 1, 1, 1)
+            dwm.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+        except Exception:
+            pass
+
+    def nativeEvent(self, eventType, message):
+        # 无边框窗口自己处理边缘拖拽缩放（交给系统做，最稳）
+        if eventType == b"windows_generic_MSG" and not self._is_maximized:
+            try:
+                msg = wintypes.MSG.from_address(int(message))
+                if msg.message == 0x0084:             # WM_NCHITTEST
+                    x = ctypes.c_short(msg.lParam & 0xFFFF).value
+                    y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+                    # lParam 是物理像素，Qt 的坐标是逻辑像素，必须换算，否则高 DPI 下全判成边缘
+                    dpr = self.devicePixelRatioF() or 1.0
+                    pos = self.mapFromGlobal(QPoint(round(x / dpr), round(y / dpr)))
+                    b = 5
+                    w, h = self.width(), self.height()
+                    left = pos.x() < b
+                    right = pos.x() >= w - b
+                    top = pos.y() < b
+                    bottom = pos.y() >= h - b
+                    hit = 0
+                    if left and top:
+                        hit = 13                         # HTTOPLEFT
+                    elif right and top:
+                        hit = 14                         # HTTOPRIGHT
+                    elif left and bottom:
+                        hit = 16                         # HTBOTTOMLEFT
+                    elif right and bottom:
+                        hit = 17                         # HTBOTTOMRIGHT
+                    elif left:
+                        hit = 10                         # HTLEFT
+                    elif right:
+                        hit = 11                         # HTRIGHT
+                    elif top:
+                        hit = 12                         # HTTOP
+                    elif bottom:
+                        hit = 15                         # HTBOTTOM
+                    if hit:
+                        return True, hit
+            except Exception:
+                pass
+        return super().nativeEvent(eventType, message)
+
+    def toggle_maximize(self):
+        if self._is_maximized:
+            if self._normal_geom is not None:
+                self.setGeometry(self._normal_geom)
+            self._is_maximized = False
+        else:
+            self._normal_geom = self.geometry()
+            screen = self.screen() or QApplication.primaryScreen()
+            self.setGeometry(screen.availableGeometry())
+            self._is_maximized = True
+        self.title_bar.set_maximized_icon(self._is_maximized)
+
     # ---- 窗口置顶 ----
 
     def _init_pin(self):
-        apply_dark_title_bar(self)
+        self._setup_frameless_visuals()
         self._apply_window_pin(self._pinned)
-        self.btn_pin.blockSignals(True)
-        self.btn_pin.setChecked(self._pinned)
-        self.btn_pin.blockSignals(False)
+        self.title_bar.btn_pin.blockSignals(True)
+        self.title_bar.btn_pin.setChecked(self._pinned)
+        self.title_bar.btn_pin.blockSignals(False)
 
     def _on_pin_clicked(self, checked: bool):
         self._apply_window_pin(checked)
@@ -1953,7 +2391,10 @@ class MainWindow(QMainWindow):
     def _refresh_title(self):
         name = self.current_path.name if self.current_path else "未命名"
         star = " •" if self.modified else ""
-        self.setWindowTitle(f"{name}{star}  —  {APP_TITLE}")
+        text = f"{name}{star}  —  {APP_TITLE}"
+        self.setWindowTitle(text)
+        if hasattr(self, "title_bar"):
+            self.title_bar.title_label.setText(text)
 
     def _refresh_undo_actions(self):
         can_undo = len(self.history) > 1 and not self._text_editing
